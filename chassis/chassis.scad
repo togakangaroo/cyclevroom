@@ -68,7 +68,7 @@ tray_lip_height = 5;
 // the battery or tray need more
 body_w_min = 130;
 // Depth (front/back). Must be ≥ battery_d + wall
-body_d = 110;
+body_d = 120;
 
 /* [Lid: mics and laser] */
 lid_h = 16;
