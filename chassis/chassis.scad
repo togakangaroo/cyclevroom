@@ -30,6 +30,12 @@ battery_w = 41;    // MEASURE  (left/right)
 battery_d = 90;    // MEASURE  (front/back)
 battery_h = 22;    // MEASURE  (height)
 
+/* [Power wire channel: groove up the back face, battery pocket to tray] */
+power_channel_w = 4;
+power_channel_depth = 2.5;
+// Left/right offset from center. Keep it clear of the stabilizer hole at 0
+power_channel_x = -10;
+
 /* [Stabilizer wire: hole front to back, between battery and motors] */
 // Diameter of the stiff anti-flip wire
 stabilizer_dia = 2.5;   // MEASURE
@@ -47,7 +53,9 @@ wire_slot_w = 8;   // left/right
 wire_slot_d = 6;   // front/back
 
 /* [Electronics tray: open top, runs front to back] */
-tray_w = 56;       // MEASURE  breadboard + ESP32 width
+// Tray width (left/right). 0 = span the full body width minus the side walls;
+// any other value is a fixed, centered width
+tray_w = 0;
 tray_h = 35;       // MEASURE  tallest thing on the breadboard, plus jumper-wire headroom
 // Set false to leave a front and back wall on the tray instead of open ends
 tray_through = true;
@@ -56,6 +64,9 @@ tray_through = true;
 tray_lip_height = 5;
 
 /* [Body] */
+// Width (left/right). Set to fit both motors end to end; grows automatically if
+// the battery or tray need more
+body_w_min = 130;
 // Depth (front/back). Must be ≥ battery_d + wall
 body_d = 110;
 
@@ -117,7 +128,11 @@ big = 1000;
 
 // ---------- derived layout ----------
 
-body_w = max(battery_w, tray_w, wire_slot_w) + 2*clearance + 2*wall;
+body_w = max(body_w_min, max(battery_w, tray_w, wire_slot_w) + 2*clearance + 2*wall);
+
+// Actual width cut for the tray, clearance included
+tray_cut_w = tray_w > 0 ? tray_w + 2*clearance : body_w - 2*wall;
+tray_x0    = (body_w - tray_cut_w)/2;
 
 battery_z0 = floor_t;
 battery_z1 = battery_z0 + battery_h + clearance;
@@ -158,6 +173,12 @@ if (rail_tip_h + 2*seam_clearance > skirt_h - 2)
     echo("WARNING: rails are too tall for the skirts; reduce rail_base_h or rail_flare, or raise skirt_h");
 if (skirt_t < rail_depth + seam_clearance + 1)
     echo("WARNING: skirt_t is too thin to hold the groove; raise skirt_t or lower rail_depth");
+if (mic_inset < tray_x0)
+    echo("WARNING: mic slots sit over solid wall, not the tray; widen tray_w or raise mic_inset");
+if (abs(power_channel_x) < (power_channel_w + stab_hole_d)/2 + 1)
+    echo("WARNING: power wire channel runs into the stabilizer hole; move power_channel_x");
+if (abs(power_channel_x) + power_channel_w/2 > battery_w/2)
+    echo("NOTE: power wire channel starts outside the battery pocket's width");
 if (lid_round_r > skirt_t)
     echo("WARNING: lid_round_r is bigger than skirt_t; the skirt ends will be cut away");
 if (body_round_r > min(wall, floor_t))
@@ -215,19 +236,35 @@ module body() {
     // Rails start stop_len back from the front face, where the lid's stops land,
     // and end where the back corners start to round off
     rails(stop_len, body_d - body_round_r, rail_z);
-    // Tray lips, front and back, one wall thick
-    if (tray_through && tray_lip_height > 0)
-        for (y = [0, body_d - wall])
-            translate([wall, y, tray_z0 - eps])
-                cube([body_w - 2*wall, wall, min(tray_lip_height, tray_h) + eps]);
     difference() {
-        rounded_box([body_w, body_d, body_h], body_round_r, top = false, bottom = true);
+        union() {
+            rounded_box([body_w, body_d, body_h], body_round_r, top = false, bottom = true);
+            // Tray lips, front and back, one wall thick
+            if (tray_through && tray_lip_height > 0)
+                for (y = [0, body_d - wall])
+                    translate([tray_x0, y, tray_z0 - eps])
+                        cube([tray_cut_w, wall, min(tray_lip_height, tray_h) + eps]);
+        }
 
         // Battery pocket: centered left/right, open out the back
         translate([(body_w - battery_w)/2 - clearance,
                    body_d - battery_d - clearance,
                    battery_z0])
             cube([battery_w + 2*clearance, battery_d + clearance + eps, battery_h + clearance]);
+
+        // Power wire channel: a groove in the back face from the top of the
+        // battery pocket up into the tray (over the back lip, if there is one)
+        power_top_z = tray_through ? tray_z0 + min(tray_lip_height, tray_h) : body_h;
+        translate([body_w/2 + power_channel_x - power_channel_w/2,
+                   body_d - power_channel_depth,
+                   battery_z1 - eps])
+            cube([power_channel_w, power_channel_depth + eps, power_top_z - battery_z1 + 2*eps]);
+        // ...and a full-thickness notch through the back lip, so the wire drops into the tray
+        if (tray_through && tray_lip_height > 0)
+            translate([body_w/2 + power_channel_x - power_channel_w/2,
+                       body_d - wall - eps,
+                       tray_z0 - eps])
+                cube([power_channel_w, wall + 2*eps, min(tray_lip_height, tray_h) + 2*eps]);
 
         // Stabilizer wire hole: centered left/right and in the web, front to back
         translate([body_w/2, -eps, stab_z])
@@ -243,11 +280,15 @@ module body() {
         translate([(body_w - wire_slot_w)/2, axle_y - wire_slot_d/2, axle_z])
             cube([wire_slot_w, wire_slot_d, tray_z0 - axle_z + eps]);
 
-        // Electronics tray: open top, through front to back (or closed ends)
-        tray_y0 = tray_through ? -eps : wall;
-        tray_dd = tray_through ? body_d + 2*eps : body_d - 2*wall;
-        translate([(body_w - tray_w)/2 - clearance, tray_y0, tray_z0])
-            cube([tray_w + 2*clearance, tray_dd, tray_h + eps]);
+        // Electronics tray: open top. With tray_through the ends are open above
+        // the lips; otherwise (and always below the lip height) it stops at the
+        // front and back walls.
+        lip_h = (tray_through && tray_lip_height > 0) ? min(tray_lip_height, tray_h) : 0;
+        translate([tray_x0, wall, tray_z0])
+            cube([tray_cut_w, body_d - 2*wall, tray_h + eps]);
+        if (tray_through)
+            translate([tray_x0, -eps, tray_z0 + lip_h])
+                cube([tray_cut_w, body_d + 2*eps, tray_h - lip_h + eps]);
     }
 }
 
