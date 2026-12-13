@@ -1,0 +1,32 @@
+#+title: Chassis
+
+The 3D-printable body of the cyclevroom diwheel: the block that hangs between the two wheels and holds everything else. It prints as two parts:
+
+- *Body*: battery at the bottom, both motors through the middle, electronics tray on top
+- *Lid*: slides on from the back and carries the mics and the laser
+
+Everything lives in [[file:chassis.scad][chassis.scad]], which documents its own layout and parameters.
+
+* Tooling
+
+We use [[https://openscad.org][OpenSCAD]]: it's free and open source, and the model is plain text, so it diffs and reviews like the rest of the repo. Every measurement is a named parameter, so refitting to real parts is a matter of changing numbers rather than re-modeling.
+
+Open =chassis.scad=, then use *Window → Customizer* to edit parameters without touching the code. F5 previews, F6 renders, and the console prints the overall dimensions plus warnings when parameters conflict.
+
+* Exporting for print
+
+Set =part= to =body= or =lid= and export an STL. From the command line:
+
+#+begin_src sh
+mkdir -p build
+openscad -o build/body.stl -D 'part="body"' chassis.scad
+openscad -o build/lid.stl  -D 'part="lid"'  chassis.scad
+#+end_src
+
+=build/= is gitignored. If OpenSCAD is installed from snap, it can't write to =/tmp=, so keep outputs under your home directory.
+
+* Printing notes
+
+- Print the body standing on its back face, so the bore, the tray and the stabilizer hole need little or no support.
+- The lid exports upside down, ready to print top-face-down.
+- Before committing to a full print, print a thin test slice through the motor bore and a short piece of the rail seam to tune =motor_clearance= and =seam_clearance=.
